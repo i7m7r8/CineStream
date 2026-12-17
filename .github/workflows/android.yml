@@ -24,7 +24,17 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platform-tools
+            build-tools;36.0.0
+            platforms;android-36
+            platforms;android-36.1
+
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -53,20 +63,24 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.CineStreamUnitTest" --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.CineStreamUnitTest" --no-daemon --stacktrace
 
       - name: Build Debug FOSS APK
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Build Release APK (when signing secrets are configured)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$KEYSTORE_PATH"
-          ./gradlew assembleRelease --no-daemon
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            KEYSTORE_PATH="$GITHUB_WORKSPACE/my-upload-key.jks" ./gradlew assembleRelease --no-daemon --stacktrace
+            echo "RELEASE_BUILT=true" >> "$GITHUB_ENV"
+          else
+            echo "Signing secrets not set; skipping release APK build."
+          fi
 
       - name: Upload Debug FOSS APK
         uses: actions/upload-artifact@v4
@@ -76,7 +90,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Release APK
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        if: env.RELEASE_BUILT == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: CineStream-FOSS-release-apk
