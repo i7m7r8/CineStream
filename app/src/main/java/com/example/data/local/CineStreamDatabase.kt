@@ -67,6 +67,9 @@ interface CineStreamDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExtension(entity: ExtensionEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertExtensionIfAbsent(entity: ExtensionEntity)
+
     @Query("UPDATE extensions SET isEnabled = :enabled WHERE id = :id")
     suspend fun setExtensionEnabled(id: String, enabled: Boolean)
 

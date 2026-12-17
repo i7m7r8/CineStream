@@ -316,14 +316,16 @@ private fun CineStreamRoot(container: AppContainer) {
                         DetailScreen(
                             viewModel = detailVm,
                             onBack = { navController.popBackStack() },
-                            onPlayStream = { title, streamUrl, magnetUri, fileIdx, engine ->
+                            onPlayStream = { title, streamUrl, magnetUri, fileIdx, engine, subsJson, hdrsJson ->
                                 navController.navigate(
                                     PlayerRoute(
                                         title = title,
                                         streamUrl = streamUrl,
                                         magnetUri = magnetUri,
                                         fileIdx = fileIdx,
-                                        engine = engine
+                                        engine = engine,
+                                        subtitleUrlsJson = subsJson,
+                                        headersJson = hdrsJson
                                     )
                                 )
                             }
@@ -338,6 +340,8 @@ private fun CineStreamRoot(container: AppContainer) {
                             magnetUri = route.magnetUri,
                             fileIdx = route.fileIdx,
                             initialEngine = route.engine,
+                            subtitleUrlsJson = route.subtitleUrlsJson,
+                            headersJson = route.headersJson,
                             torrentEngine = container.torrentEngine,
                             torrentBufferMb = settings.torrentSequentialBufferMb,
                             onBack = { navController.popBackStack() }

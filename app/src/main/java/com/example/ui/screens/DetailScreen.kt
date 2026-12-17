@@ -74,7 +74,15 @@ import java.util.Locale
 fun DetailScreen(
     viewModel: DetailViewModel,
     onBack: () -> Unit,
-    onPlayStream: (title: String, streamUrl: String, magnetUri: String, fileIdx: Int, engine: PlayerEngine) -> Unit,
+    onPlayStream: (
+        title: String,
+        streamUrl: String,
+        magnetUri: String,
+        fileIdx: Int,
+        engine: PlayerEngine,
+        subtitlesJson: String,
+        headersJson: String
+    ) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -409,6 +417,30 @@ fun DetailScreen(
                 }
             } else {
                 items(state.streams, key = { it.id }) { stream ->
+                    val subsJson = remember(stream.subtitles) {
+                        if (stream.subtitles.isEmpty()) ""
+                        else kotlinx.serialization.json.Json.encodeToString(
+                            kotlinx.serialization.builtins.ListSerializer(
+                                kotlinx.serialization.builtins.MapSerializer(
+                                    kotlinx.serialization.serializer<String>(),
+                                    kotlinx.serialization.serializer<String>()
+                                )
+                            ),
+                            stream.subtitles.map {
+                                mapOf("label" to it.label, "lang" to it.language, "url" to it.url)
+                            }
+                        )
+                    }
+                    val hdrsJson = remember(stream.headers) {
+                        if (stream.headers.isEmpty()) ""
+                        else kotlinx.serialization.json.Json.encodeToString(
+                            kotlinx.serialization.builtins.MapSerializer(
+                                kotlinx.serialization.serializer<String>(),
+                                kotlinx.serialization.serializer<String>()
+                            ),
+                            stream.headers
+                        )
+                    }
                     StreamSourceCard(
                         stream = stream,
                         onPlayExo = {
@@ -417,7 +449,9 @@ fun DetailScreen(
                                 stream.url.orEmpty(),
                                 stream.toMagnetUri().orEmpty(),
                                 stream.fileIdx ?: -1,
-                                PlayerEngine.EXOPLAYER
+                                PlayerEngine.EXOPLAYER,
+                                subsJson,
+                                hdrsJson
                             )
                         },
                         onPlayVlc = {
@@ -426,7 +460,9 @@ fun DetailScreen(
                                 stream.url.orEmpty(),
                                 stream.toMagnetUri().orEmpty(),
                                 stream.fileIdx ?: -1,
-                                PlayerEngine.VLC
+                                PlayerEngine.VLC,
+                                subsJson,
+                                hdrsJson
                             )
                         },
                         onMultiChunkDownload = { viewModel.startMultiChunkDownload(stream) }

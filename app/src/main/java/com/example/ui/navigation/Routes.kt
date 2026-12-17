@@ -28,5 +28,7 @@ data class PlayerRoute(
     val streamUrl: String = "",
     val magnetUri: String = "",
     val fileIdx: Int = -1,
-    val engine: PlayerEngine = PlayerEngine.EXOPLAYER
+    val engine: PlayerEngine = PlayerEngine.EXOPLAYER,
+    val subtitleUrlsJson: String = "",
+    val headersJson: String = ""
 )

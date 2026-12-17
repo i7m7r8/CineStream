@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 data class ExtensionsUiState(
     val selectedKind: ExtensionKind = ExtensionKind.STREMIO,
     val isInstalling: Boolean = false,
+    val showInstallDialog: Boolean = false,
+    val dialogError: String? = null,
     val statusMessage: String? = null,
     val isError: Boolean = false
 )
@@ -35,10 +37,26 @@ class ExtensionsViewModel(
         _uiState.update { it.copy(selectedKind = kind) }
     }
 
+    fun openInstallDialog() {
+        _uiState.update { it.copy(showInstallDialog = true, dialogError = null) }
+    }
+
+    fun dismissInstallDialog() {
+        if (_uiState.value.isInstalling) return
+        _uiState.update { it.copy(showInstallDialog = false, dialogError = null) }
+    }
+
     fun installExtension(kind: ExtensionKind, input: String) {
         if (input.isBlank()) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isInstalling = true, statusMessage = null, isError = false) }
+            _uiState.update {
+                it.copy(
+                    isInstalling = true,
+                    dialogError = null,
+                    statusMessage = null,
+                    isError = false
+                )
+            }
             when (kind) {
                 ExtensionKind.STREMIO -> {
                     extensionRepository.installStremioAddon(input)
@@ -46,7 +64,9 @@ class ExtensionsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isInstalling = false,
-                                    statusMessage = "Installed Stremio addon: ${ext.name}",
+                                    showInstallDialog = false,
+                                    dialogError = null,
+                                    statusMessage = "Installed Stremio addon: ${ext.name} (v${ext.version})",
                                     isError = false
                                 )
                             }
@@ -55,19 +75,21 @@ class ExtensionsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isInstalling = false,
-                                    statusMessage = err.message ?: "Failed to install Stremio addon",
-                                    isError = true
+                                    dialogError = err.message ?: "Failed to install Stremio addon"
                                 )
                             }
                         }
                 }
                 ExtensionKind.NUVIO -> {
                     extensionRepository.installNuvioPlugin(input)
-                        .onSuccess { ext ->
+                        .onSuccess { list ->
+                            val label = if (list.size == 1) list.first().name else "${list.size} Nuvio plugins"
                             _uiState.update {
                                 it.copy(
                                     isInstalling = false,
-                                    statusMessage = "Installed Nuvio plugin: ${ext.name}",
+                                    showInstallDialog = false,
+                                    dialogError = null,
+                                    statusMessage = "Installed $label",
                                     isError = false
                                 )
                             }
@@ -76,8 +98,7 @@ class ExtensionsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isInstalling = false,
-                                    statusMessage = err.message ?: "Failed to install Nuvio plugin",
-                                    isError = true
+                                    dialogError = err.message ?: "Failed to install Nuvio plugin"
                                 )
                             }
                         }
@@ -88,6 +109,8 @@ class ExtensionsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isInstalling = false,
+                                    showInstallDialog = false,
+                                    dialogError = null,
                                     statusMessage = "Added ${list.size} CloudStream extension(s)",
                                     isError = false
                                 )
@@ -97,8 +120,7 @@ class ExtensionsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isInstalling = false,
-                                    statusMessage = err.message ?: "Failed to load CloudStream repo",
-                                    isError = true
+                                    dialogError = err.message ?: "Failed to load CloudStream repo"
                                 )
                             }
                         }

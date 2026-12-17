@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -37,6 +38,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,8 +66,13 @@ fun ExtensionsScreen(
 ) {
     val extensions by viewModel.extensions.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showInstallDialog by rememberSaveable { mutableStateOf(false) }
     var installInput by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(uiState.showInstallDialog) {
+        if (!uiState.showInstallDialog) {
+            installInput = ""
+        }
+    }
 
     val filtered = extensions.filter { it.kind == uiState.selectedKind }
 
@@ -94,7 +101,7 @@ fun ExtensionsScreen(
                     )
                 }
                 Button(
-                    onClick = { showInstallDialog = true },
+                    onClick = { viewModel.openInstallDialog() },
                     colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
                     modifier = Modifier.testTag("install_extension_button")
                 ) {
@@ -105,10 +112,11 @@ fun ExtensionsScreen(
             }
         }
 
-        // Segmented Kind Selector
+        // Segmented Kind Selector with live counts
         item {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 ExtensionKind.entries.forEachIndexed { index, kind ->
+                    val count = extensions.count { it.kind == kind }
                     SegmentedButton(
                         selected = uiState.selectedKind == kind,
                         onClick = { viewModel.selectKind(kind) },
@@ -120,9 +128,9 @@ fun ExtensionsScreen(
                     ) {
                         Text(
                             text = when (kind) {
-                                ExtensionKind.STREMIO -> "Stremio"
-                                ExtensionKind.NUVIO -> "Nuvio"
-                                ExtensionKind.CLOUDSTREAM -> "CloudStream"
+                                ExtensionKind.STREMIO -> "Stremio ($count)"
+                                ExtensionKind.NUVIO -> "Nuvio ($count)"
+                                ExtensionKind.CLOUDSTREAM -> "Cloud ($count)"
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -168,9 +176,9 @@ fun ExtensionsScreen(
         // Architecture note for CloudStream / Nuvio / Stremio
         item {
             val infoText = when (uiState.selectedKind) {
-                ExtensionKind.STREMIO -> "Supports standard Stremio HTTP addons (manifest.json / stream / catalog / meta / subtitles)."
-                ExtensionKind.NUVIO -> "Supports Nuvio provider JSON manifests and declarative HTTP stream endpoints."
-                ExtensionKind.CLOUDSTREAM -> "Supports CloudStream repo.json / plugins.json catalogs and Play-safe HTTP/JSON extractors."
+                ExtensionKind.STREMIO -> "Supports Stremio v3 HTTP addons (manifest.json, stremio://, stream, catalog & subtitles)."
+                ExtensionKind.NUVIO -> "Supports Nuvio single-plugin JSON manifests and multi-provider plugin repositories."
+                ExtensionKind.CLOUDSTREAM -> "Supports CloudStream repo.json / plugins.json repositories and HTTP/JSON extractors."
             }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -216,19 +224,19 @@ fun ExtensionsScreen(
         }
     }
 
-    if (showInstallDialog) {
+    if (uiState.showInstallDialog) {
         val placeholder = when (uiState.selectedKind) {
-            ExtensionKind.STREMIO -> "https://example.com/manifest.json"
-            ExtensionKind.NUVIO -> "https://example.com/nuvio-plugin.json or paste JSON"
-            ExtensionKind.CLOUDSTREAM -> "https://example.com/repo.json"
+            ExtensionKind.STREMIO -> "https://addon.example.com/manifest.json"
+            ExtensionKind.NUVIO -> "https://example.com/nuvio-repo.json or paste JSON"
+            ExtensionKind.CLOUDSTREAM -> "https://example.com/repo.json or plugins.json"
         }
         AlertDialog(
-            onDismissRequest = { if (!uiState.isInstalling) showInstallDialog = false },
+            onDismissRequest = { viewModel.dismissInstallDialog() },
             title = { Text("Install ${uiState.selectedKind.displayName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter the addon manifest or repository URL:",
+                        text = "Enter addon/repository URL or paste manifest JSON:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -236,11 +244,30 @@ fun ExtensionsScreen(
                         value = installInput,
                         onValueChange = { installInput = it },
                         placeholder = { Text(placeholder) },
-                        maxLines = 4,
+                        maxLines = 5,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("extension_url_input")
                     )
+
+                    if (uiState.selectedKind == ExtensionKind.STREMIO) {
+                        OutlinedButton(
+                            enabled = !uiState.isInstalling,
+                            onClick = { installInput = "https://opensubtitles-v3.strem.io/manifest.json" },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Fill OpenSubtitles v3 (FOSS Subtitles)")
+                        }
+                    }
+
+                    if (!uiState.dialogError.isNullOrBlank()) {
+                        Text(
+                            text = uiState.dialogError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
                     if (uiState.isInstalling) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(
@@ -248,7 +275,7 @@ fun ExtensionsScreen(
                                 strokeWidth = 2.dp
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text("Validating manifest...", style = MaterialTheme.typography.bodySmall)
+                            Text("Fetching & validating manifest...", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -258,8 +285,6 @@ fun ExtensionsScreen(
                     enabled = installInput.isNotBlank() && !uiState.isInstalling,
                     onClick = {
                         viewModel.installExtension(uiState.selectedKind, installInput)
-                        installInput = ""
-                        showInstallDialog = false
                     },
                     modifier = Modifier.testTag("confirm_install_extension")
                 ) {
@@ -269,7 +294,7 @@ fun ExtensionsScreen(
             dismissButton = {
                 TextButton(
                     enabled = !uiState.isInstalling,
-                    onClick = { showInstallDialog = false }
+                    onClick = { viewModel.dismissInstallDialog() }
                 ) {
                     Text("Cancel")
                 }

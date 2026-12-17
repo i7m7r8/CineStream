@@ -71,9 +71,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.data.model.PlayerEngine
@@ -84,9 +86,14 @@ import com.example.ui.theme.CinemaAmber
 import com.example.ui.theme.CinemaCrimson
 import com.example.ui.theme.CinemaTeal
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer as VlcMediaPlayer
+import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 
 @OptIn(UnstableApi::class)
@@ -97,6 +104,8 @@ fun PlayerScreen(
     magnetUri: String,
     fileIdx: Int,
     initialEngine: PlayerEngine,
+    subtitleUrlsJson: String = "",
+    headersJson: String = "",
     torrentEngine: TorrentStreamEngine,
     torrentBufferMb: Int,
     onBack: () -> Unit
@@ -141,10 +150,37 @@ fun PlayerScreen(
         }
     }
 
+    val parsedHeaders = remember(headersJson) {
+        if (headersJson.isBlank()) emptyMap()
+        else runCatching {
+            Json.parseToJsonElement(headersJson).jsonObject.mapValues { it.value.jsonPrimitive.content }
+        }.getOrDefault(emptyMap())
+    }
+
+    val parsedSubtitles = remember(subtitleUrlsJson) {
+        if (subtitleUrlsJson.isBlank()) emptyList()
+        else runCatching {
+            Json.parseToJsonElement(subtitleUrlsJson).jsonArray.mapNotNull { el ->
+                val o = el.jsonObject
+                val u = o["url"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val l = o["lang"]?.jsonPrimitive?.content ?: "en"
+                val lbl = o["label"]?.jsonPrimitive?.content ?: l.uppercase()
+                Triple(lbl, l, u)
+            }
+        }.getOrDefault(emptyList())
+    }
+
     // ExoPlayer instance when activeEngine == EXOPLAYER
-    val exoPlayer = remember(activeEngine) {
+    val exoPlayer = remember(activeEngine, parsedHeaders) {
         if (activeEngine == PlayerEngine.EXOPLAYER) {
-            ExoPlayer.Builder(context).build().apply {
+            val builder = ExoPlayer.Builder(context)
+            if (parsedHeaders.isNotEmpty()) {
+                val httpFactory = DefaultHttpDataSource.Factory()
+                    .setDefaultRequestProperties(parsedHeaders)
+                    .setAllowCrossProtocolRedirects(true)
+                builder.setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            }
+            builder.build().apply {
                 playWhenReady = true
             }
         } else {
@@ -172,12 +208,25 @@ fun PlayerScreen(
         }
     }
 
-    // Bind media URL to active player
-    LaunchedEffect(resolvedStreamUrl, activeEngine) {
+    // Bind media URL & external addon subtitles to active player
+    LaunchedEffect(resolvedStreamUrl, activeEngine, parsedSubtitles) {
         if (resolvedStreamUrl.isBlank()) return@LaunchedEffect
         val resumeFrom = positionMs
         if (activeEngine == PlayerEngine.EXOPLAYER && exoPlayer != null) {
-            val item = MediaItem.fromUri(Uri.parse(resolvedStreamUrl))
+            val subConfigs = parsedSubtitles.map { (lbl, lang, subUrl) ->
+                val mime = if (subUrl.contains(".vtt", ignoreCase = true)) MimeTypes.TEXT_VTT
+                else MimeTypes.APPLICATION_SUBRIP
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
+                    .setMimeType(mime)
+                    .setLanguage(lang)
+                    .setLabel(lbl)
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+            }
+            val item = MediaItem.Builder()
+                .setUri(Uri.parse(resolvedStreamUrl))
+                .setSubtitleConfigurations(subConfigs)
+                .build()
             exoPlayer.setMediaItem(item)
             exoPlayer.prepare()
             if (resumeFrom > 1000L) exoPlayer.seekTo(resumeFrom)
@@ -187,6 +236,16 @@ fun PlayerScreen(
             val (libVlc, vlcPlayer) = vlcHolder
             val media = Media(libVlc, Uri.parse(resolvedStreamUrl)).apply {
                 setHWDecoderEnabled(true, false)
+                parsedHeaders.entries.forEach { (key, value) ->
+                    when {
+                        key.equals("User-Agent", ignoreCase = true) -> addOption(":http-user-agent=$value")
+                        key.equals("Referer", ignoreCase = true) ||
+                            key.equals("Referrer", ignoreCase = true) -> addOption(":http-referrer=$value")
+                    }
+                }
+                parsedSubtitles.forEach { (_, _, subUrl) ->
+                    addSlave(IMedia.Slave(IMedia.Slave.Type.Subtitle, 4, subUrl))
+                }
             }
             vlcPlayer.media = media
             media.release()

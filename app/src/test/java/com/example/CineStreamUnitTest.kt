@@ -1,10 +1,13 @@
 package com.example
 
+import com.example.data.model.ExtensionKind
 import com.example.data.model.StreamOrigin
 import com.example.data.model.StreamSource
+import com.example.data.remote.CloudStreamEngine
 import com.example.data.remote.NuvioPluginEngine
 import com.example.data.remote.OpenCinemaCatalog
 import com.example.data.remote.StremioAddonClient
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,22 +45,42 @@ class CineStreamUnitTest {
     }
 
     @Test
-    fun stremioClient_normalizesStremioProtocolUrls() {
+    fun stremioClient_parsesObjectResourcesManifestAndNormalizesUrl() {
         val client = StremioAddonClient(OkHttpClient())
         assertEquals(
             "https://torrentio.example.org/manifest.json",
             client.normalizeManifestUrl("stremio://torrentio.example.org")
         )
         assertEquals(
-            "https://addon.example.org/manifest.json",
-            client.normalizeManifestUrl("https://addon.example.org/manifest.json")
+            "https://addon.example.org/manifest.json?cfg=1",
+            client.normalizeManifestUrl("https://addon.example.org/manifest.json?cfg=1")
         )
+
+        val ext = client.parseManifestJson(
+            "https://addon.example.org/manifest.json",
+            """
+            {
+              "id": "org.example.torrentio",
+              "name": "Torrentio Test",
+              "version": "0.0.15",
+              "description": "Object resources manifest",
+              "types": ["movie", "series"],
+              "resources": [
+                { "name": "stream", "types": ["movie", "series"], "idPrefixes": ["tt"] },
+                "subtitles"
+              ]
+            }
+            """.trimIndent()
+        )
+        assertEquals("Torrentio Test", ext.name)
+        assertEquals(listOf("stream", "subtitles"), ext.capabilities)
+        assertEquals(ExtensionKind.STREMIO, ext.kind)
     }
 
     @Test
-    fun nuvioPluginEngine_parsesManifestJson() {
+    fun nuvioPluginEngine_parsesSingleAndMultiProviderRepos() {
         val engine = NuvioPluginEngine(OkHttpClient())
-        val ext = engine.parseManifest(
+        val single = engine.parseManifest(
             "https://example.org/nuvio.json",
             """
             {
@@ -65,12 +88,67 @@ class CineStreamUnitTest {
               "name": "Open Provider",
               "description": "FOSS Nuvio provider",
               "version": "1.0.2",
-              "types": ["movie", "series"]
+              "types": ["movie", "series"],
+              "streamEndpoint": "https://api.example.org/streams/{imdbId}"
             }
             """.trimIndent()
         )
-        assertEquals("Open Provider", ext.name)
-        assertEquals("1.0.2", ext.version)
-        assertTrue(ext.isEnabled)
+        assertEquals("Open Provider", single.name)
+        assertTrue("stream" in single.capabilities)
+
+        val repo = engine.parseManifestOrRepo(
+            "https://example.org/nuvio-repo.json",
+            """
+            {
+              "name": "Community Nuvio Repo",
+              "providers": [
+                { "id": "p1", "name": "Provider One", "streamEndpoint": "https://one.example.org/{imdbId}" },
+                { "id": "p2", "name": "Provider Two", "streamEndpoint": "https://two.example.org/{query}" }
+              ]
+            }
+            """.trimIndent()
+        )
+        assertEquals(2, repo.size)
+        assertEquals("Provider One", repo[0].name)
+        assertEquals("Provider Two", repo[1].name)
+    }
+
+    @Test
+    fun cloudStreamEngine_parsesPluginsJsonAndFiltersInactive() = runBlocking {
+        val engine = CloudStreamEngine(OkHttpClient())
+        val list = engine.parseRepoPayload(
+            "https://repo.example.org/plugins.json",
+            """
+            [
+              {
+                "name": "Active HTTP Provider",
+                "internalName": "ActiveHttp",
+                "version": 3,
+                "status": 1,
+                "tvTypes": ["Movie", "TvSeries"],
+                "streamEndpoint": "https://stream.example.org/{imdbId}"
+              },
+              {
+                "name": "Disabled Provider",
+                "internalName": "DisabledExt",
+                "version": 1,
+                "status": 0,
+                "url": "disabled.cs3"
+              },
+              {
+                "name": "Legacy CS3",
+                "internalName": "LegacyCs3",
+                "version": 2,
+                "status": 1,
+                "url": "builds/legacy.cs3"
+              }
+            ]
+            """.trimIndent()
+        )
+        assertEquals(2, list.size)
+        assertEquals("Active HTTP Provider", list[0].name)
+        assertTrue(list[0].isEnabled)
+        assertEquals("https://repo.example.org/builds/legacy.cs3", list[1].sourceUrl)
+        assertFalse(list[1].isEnabled)
     }
 }
