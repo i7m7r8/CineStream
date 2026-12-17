@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">CineStream</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_extensions">Extensions</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="foss_badge">FOSS • AD-FREE</string>
+    <string name="stream_now">Stream Now</string>
+    <string name="view_details">Details</string>
+    <string name="fetch_streams">Find Streams</string>
+    <string name="play_exoplayer">ExoPlayer</string>
+    <string name="play_vlc">LibVLC</string>
+    <string name="multi_chunk_download">Multi-Chunk</string>
+    <string name="direct_torrent_stream">Direct Torrent Stream</string>
+    <string name="error_network_unavailable">Network request failed. Check your connection or addon URL.</string>
+</resources>

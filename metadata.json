@@ -1,0 +1,6 @@
+{
+  "name": "CineStream",
+  "description": "Ad-free FOSS movie & series media center with TMDB discovery, Stremio addons, Nuvio & CloudStream extensions, direct sequential torrent streaming, multi-chunk parallel downloads, and dual ExoPlayer + LibVLC engines.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
